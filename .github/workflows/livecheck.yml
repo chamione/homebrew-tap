@@ -1,0 +1,27 @@
+name: Livecheck
+
+on:
+  schedule:
+    - cron: "19 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
+jobs:
+  livecheck:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update Homebrew
+        run: brew update
+      - name: Report upstream versions
+        run: |
+          brew tap tap-ci/packages "$GITHUB_WORKSPACE"
+          brew trust --tap tap-ci/packages
+          brew livecheck --tap tap-ci/packages

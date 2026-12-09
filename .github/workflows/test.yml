@@ -1,0 +1,34 @@
+name: Validate packages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+
+jobs:
+  validate:
+    name: Validate (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Update Homebrew
+        run: brew update
+      - name: Tap the checked-out commit
+        run: |
+          brew tap tap-ci/packages "$GITHUB_WORKSPACE"
+          brew trust --tap tap-ci/packages
+      - name: Audit and smoke-test installation
+        run: bash scripts/validate.sh tap-ci/packages --install
