@@ -25,6 +25,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Check stable release and verify both DMGs on update
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           ruby scripts/update-clash-verge-rev.rb
           ruby -c Casks/clash-verge-rev.rb

@@ -43,9 +43,14 @@ current = original[/^  version "(#{VERSION})"$/, 1]
 abort "Could not read the current cask version" unless current
 
 endpoint = verify ? "tags/v#{current}" : "latest"
-json, status = Open3.capture2(*CURL, "--max-time", "30", "--header", "Accept: application/vnd.github+json",
-                             "https://api.github.com/repos/#{UPSTREAM}/releases/#{endpoint}")
-abort "Could not read upstream release metadata" unless status.success?
+api_path = "repos/#{UPSTREAM}/releases/#{endpoint}"
+json, status = if ENV["GH_TOKEN"].to_s.empty?
+  Open3.capture2(*CURL, "--max-time", "30", "--header", "Accept: application/vnd.github+json",
+                 "https://api.github.com/#{api_path}")
+else
+  Open3.capture2("gh", "api", "--hostname", "github.com", api_path)
+end
+abort "Could not read upstream release metadata for #{api_path}" unless status.success?
 
 release = JSON.parse(json)
 version = release["tag_name"].to_s[/\Av(#{VERSION})\z/, 1]
