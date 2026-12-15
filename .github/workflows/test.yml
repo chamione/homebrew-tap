@@ -31,4 +31,6 @@ jobs:
           brew tap tap-ci/packages "$GITHUB_WORKSPACE"
           brew trust --tap tap-ci/packages
       - name: Audit and smoke-test installation
+        env:
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
         run: bash scripts/validate.sh tap-ci/packages --install
