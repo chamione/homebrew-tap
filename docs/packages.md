@@ -15,6 +15,6 @@
 
 将 `软件名.rb` 放入 `Casks/`。使用 Homebrew Cask DSL 声明版本、下载地址、SHA-256、主页和安装项。不同架构的安装包应分别校验。验证 DMG 中实际的应用名称、系统兼容性以及卸载行为。有用户数据清理需求时，将对应路径声明在 `zap`。
 
-验证提交后再通过 PR 合并。每日 livecheck 可覆盖新加入的包，自动更新 PR 目前针对 Clash Verge Rev。为其他包接入更新时，应确认其稳定版本规则、下载来源和校验方式。
+验证提交后再通过 PR 合并。每日 livecheck 可覆盖新加入的包，自动更新 PR 目前针对 Clash Verge Rev。为其他包接入更新时，应确认其稳定版本规则、下载来源和校验方式。新增或更新包定义后，VirusTotal 工作流会按 `sha256` 自动查询对应下载文件，详见[部署与维护](maintenance.md#virustotal-检测)。
 
 参考 [Formula Cookbook](https://docs.brew.sh/Formula-Cookbook) 和 [Cask Cookbook](https://docs.brew.sh/Cask-Cookbook)。

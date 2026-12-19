@@ -36,6 +36,7 @@ Clash Verge Rev 支持应用内更新，`--greedy` 会让 Homebrew 在指定升�
 - `Formula/` 用于命令行工具和源代码构建，目前为空。`Casks/` 用于 macOS 图形应用。
 - `scripts/` 提供本地审计、上游校验和更新 PR 入口。收录方法见[软件包维护](docs/packages.md)。
 - [Validate packages](.github/workflows/test.yml) 在提交到 `main`、PR 和手动触发时，使用 Apple Silicon 和 Intel macOS 分别执行语法检查、Homebrew 在线审计和安装、卸载测试。
+- [VirusTotal](.github/workflows/virustotal.yml) 在 PR 和手动触发时，用 VirusTotal 查询 Cask 和 Formula 指向的安装包或源码归档。已有报告按 SHA-256 直接读取；没有报告时先下载并核对 SHA-256，再上传扫描。发现恶意检测时任务失败，结果汇总在 Actions 运行摘要中。
 - [Livecheck](.github/workflows/livecheck.yml) 每日检查 Tap 的上游版本，也可手动运行。
 - [Propose Clash Verge Rev update](.github/workflows/update.yml) 每日从默认分支查找新版，重新下载并校验两种架构的 DMG，只提交 Cask 版本和校验值的更改。维护者审查 PR 和 CI 后手动合并。
 
