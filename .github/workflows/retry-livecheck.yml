@@ -1,0 +1,110 @@
+name: Retry Livecheck
+
+# GitHub cancels a hosted macOS job that has not been assigned a runner after
+# about 15 minutes. That window is not configurable, so retry such scheduled
+# runs from a cheap Linux job with backoff until a runner picks the job up,
+# giving up with an error after two hours. Only scheduled runs are handled:
+# the retries are dispatched as workflow_dispatch runs, so they do not trigger
+# this workflow again and cannot start parallel retry loops.
+
+on:
+  workflow_run:
+    workflows: [Livecheck]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: retry-livecheck
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry unassigned Livecheck runs
+    if: >-
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      actions: write
+    steps:
+      - name: Retry until a runner picks up the job or two hours pass
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+        run: |
+          set -euo pipefail
+          deadline=$(( $(date +%s) + 2 * 60 * 60 ))
+          attempt=0
+
+          find_dispatched_run() {
+            local tries
+            for tries in 1 2 3 4 5 6; do
+              local found
+              found=$(gh run list --workflow "$WORKFLOW_ID" --event workflow_dispatch --limit 30 \
+                --json databaseId,displayTitle \
+                --jq "[.[] | select(.displayTitle == \"Livecheck (retry of $RUN_ID)\")] | last | .databaseId // empty")
+              if [[ -n "$found" ]]; then
+                echo "$found"
+                return 0
+              fi
+              sleep 10
+            done
+            return 1
+          }
+
+          while :; do
+            unassigned=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" \
+              --jq 'any(.jobs[]; (.runner_id // 0) == 0)')
+            if [[ "$unassigned" != "true" ]]; then
+              echo "Run $RUN_ID attempt $RUN_ATTEMPT failed after a runner picked it up; not retrying. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+              exit 0
+            fi
+
+            now=$(date +%s)
+            if (( now >= deadline )); then
+              echo "::error title=Livecheck::No hosted macOS runner was assigned after 2 hours of retries; see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+              exit 1
+            fi
+
+            delay=$(( attempt == 0 ? 60 : attempt * 300 ))
+            if (( now + delay > deadline )); then
+              delay=$(( deadline - now ))
+            fi
+            echo "Attempt $attempt: run $RUN_ID was cancelled without a runner. Retrying in ${delay}s."
+            sleep "$delay"
+
+            # A workflow's GITHUB_TOKEN cannot call the rerun API, so start a new run.
+            gh workflow run "$WORKFLOW_ID" --ref "$GITHUB_REF_NAME" -f "retry_of=$RUN_ID"
+            attempt=$(( attempt + 1 ))
+            sleep 20
+
+            if ! new_run=$(find_dispatched_run); then
+              echo "::error title=Livecheck::Could not find the dispatched retry of run $RUN_ID"
+              exit 1
+            fi
+            echo "Started retry run $new_run."
+
+            while :; do
+              status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$new_run" --jq '.status')
+              if [[ "$status" == "completed" ]]; then
+                break
+              fi
+              if (( $(date +%s) >= deadline )); then
+                echo "::error title=Livecheck::Retry run $new_run still not completed after 2 hours; see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$new_run"
+                exit 1
+              fi
+              sleep 20
+            done
+
+            conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$new_run" --jq '.conclusion')
+            if [[ "$conclusion" == "success" ]]; then
+              echo "Retry run $new_run succeeded."
+              exit 0
+            fi
+            RUN_ID=$new_run
+          done

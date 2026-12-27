@@ -4,12 +4,19 @@ on:
   schedule:
     - cron: "19 1 * * *"
   workflow_dispatch:
+    inputs:
+      retry_of:
+        description: "Run ID that could not get a runner (set by retry-livecheck.yml)"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
+
+run-name: ${{ inputs.retry_of && format('Livecheck (retry of {0})', inputs.retry_of) || 'Livecheck' }}
 
 jobs:
   livecheck:
