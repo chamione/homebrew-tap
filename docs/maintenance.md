@@ -22,7 +22,7 @@ git push -u origin main
 
 Livecheck 每天北京时间 09:19 运行，更新任务每天北京时间 09:47 运行，GitHub 可能延后启动。无更新时任务直接结束。新版本沿用版本专属分支，同一版本已有 PR 时会跳过，关闭过的 PR 可以由维护者重新打开。若上游更改命名规则、缺少 DMG 或摘要、或者校验不符，任务会失败并保留当前版本。查看日志并核对上游，再修改 Cask 或更新脚本。
 
-GitHub 托管的 macOS arm64 runner 在高峰期可能排队较久，排队约 15 分钟仍未分配到机器时，GitHub 会直接取消任务（job 结论为 `cancelled`，没有任何步骤记录，注解为 `The job was not acquired by Runner of type hosted even after multiple attempts`）。这个等待时间无法在工作流里修改，`timeout-minutes` 也不影响排队。因此 [Retry Livecheck](.github/workflows/retry-livecheck.yml) 会在计划运行的 Livecheck 失败后检查是否属于这种情况：如果任务从未分配到 runner，就在 Linux runner 上按逐步加长的间隔重新触发 Livecheck（以 `workflow_dispatch` 运行，标题为 `Livecheck (retry of 原运行 ID)`），直到某次成功、失败于真实步骤，或累计 2 小时后报错结束。重试运行不会再次触发重试流程；已经分配到 runner 后才失败的运行不会被重试。该工作流使用内置 `GITHUB_TOKEN` 的 `actions: write` 权限，不需要额外 Secret。
+GitHub 托管的 macOS arm64 runner 在高峰期可能排队较久，排队约 15 分钟仍未分配到机器时，GitHub 会直接取消任务（job 结论为 `cancelled`，没有任何步骤记录，注解为 `The job was not acquired by Runner of type hosted even after multiple attempts`）。这个等待时间无法在工作流里修改，`timeout-minutes` 也不影响排队。因此 [Retry cancelled runs](.github/workflows/retry-cancelled.yml) 会在计划运行的 Livecheck 或推送到 `main` 的 Validate packages 失败后检查是否属于这种情况：只有所有未成功、未跳过的 job 都从未分配到 runner（`runner_id` 为 0）时才重试，在 Linux runner 上按逐步加长的间隔重新触发原工作流（以 `workflow_dispatch` 运行，标题为 `原工作流名 (retry of 原运行 ID)`），直到某次成功、失败于真实步骤，或从开始重试起累计 2 小时后报错结束。重试运行不会再次触发重试流程；已经分配到 runner 后才失败的运行（例如真实校验失败）不会被重试；PR 触发的验证不会被自动重试。该工作流使用内置 `GITHUB_TOKEN` 的 `actions: write` 权限，不需要额外 Secret。
 
 ## VirusTotal 检测
 

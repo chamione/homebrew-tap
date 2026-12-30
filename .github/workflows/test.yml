@@ -5,12 +5,19 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      retry_of:
+        description: "Run ID that could not get a runner (set by retry-cancelled.yml)"
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
+
+run-name: ${{ inputs.retry_of && format('Validate packages (retry of {0})', inputs.retry_of) || 'Validate packages' }}
 
 jobs:
   validate:

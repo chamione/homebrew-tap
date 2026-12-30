@@ -1,45 +1,55 @@
-name: Retry Livecheck
+name: Retry cancelled runs
 
 # GitHub cancels a hosted macOS job that has not been assigned a runner after
-# about 15 minutes. That window is not configurable, so retry such scheduled
-# runs from a cheap Linux job with backoff until a runner picks the job up,
-# giving up with an error after two hours. Only scheduled runs are handled:
-# the retries are dispatched as workflow_dispatch runs, so they do not trigger
-# this workflow again and cannot start parallel retry loops.
+# about 15 minutes. That window is not configurable, so retry runs whose jobs
+# were all cancelled or failed without ever getting a runner, from a cheap
+# Linux job with backoff, giving up with an error after two hours. Only runs
+# started by schedule or by pushing to main are handled: the retries are
+# dispatched as workflow_dispatch runs, so they do not trigger this workflow
+# again and cannot start parallel retry loops. A run with a job that failed
+# after getting a runner (for example a real validation or upstream error) is
+# left alone.
 
 on:
   workflow_run:
-    workflows: [Livecheck]
+    workflows: [Livecheck, Validate packages]
     types: [completed]
 
 permissions:
   contents: read
 
 concurrency:
-  group: retry-livecheck
+  group: retry-cancelled
   cancel-in-progress: false
 
 jobs:
   retry:
-    name: Retry unassigned Livecheck runs
+    name: Retry runs that never got a runner
     if: >-
-      github.event.workflow_run.event == 'schedule' &&
-      github.event.workflow_run.conclusion != 'success'
+      github.event.workflow_run.conclusion != 'success' &&
+      github.event.workflow_run.conclusion != 'skipped' &&
+      (github.event.workflow_run.event == 'schedule' ||
+       (github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
     runs-on: ubuntu-latest
     timeout-minutes: 150
     permissions:
       actions: write
     steps:
-      - name: Retry until a runner picks up the job or two hours pass
+      - name: Retry until a runner picks up the jobs or two hours pass
         env:
           GH_TOKEN: ${{ github.token }}
+          WORKFLOW_NAME: ${{ github.event.workflow_run.name }}
           RUN_ID: ${{ github.event.workflow_run.id }}
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
           WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
         run: |
           set -euo pipefail
           deadline=$(( $(date +%s) + 2 * 60 * 60 ))
           attempt=0
+          RUN_TITLE="$WORKFLOW_NAME (retry of $RUN_ID)"
+          export RUN_TITLE
 
           find_dispatched_run() {
             local tries
@@ -47,7 +57,7 @@ jobs:
               local found
               found=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$WORKFLOW_ID" --event workflow_dispatch --limit 30 \
                 --json databaseId,displayTitle \
-                --jq "[.[] | select(.displayTitle == \"Livecheck (retry of $RUN_ID)\")] | last | .databaseId // empty")
+                --jq '[.[] | select(.displayTitle == env.RUN_TITLE)] | last | .databaseId // empty')
               if [[ -n "$found" ]]; then
                 echo "$found"
                 return 0
@@ -58,16 +68,17 @@ jobs:
           }
 
           while :; do
+            # Every job that did not succeed or get skipped must have been cancelled without a runner.
             unassigned=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs" \
-              --jq 'any(.jobs[]; (.runner_id // 0) == 0)')
+              --jq '[.jobs[] | select(.conclusion != "success" and .conclusion != "skipped")] | length > 0 and all(.[]; (.runner_id // 0) == 0)')
             if [[ "$unassigned" != "true" ]]; then
-              echo "Run $RUN_ID attempt $RUN_ATTEMPT failed after a runner picked it up; not retrying. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+              echo "Run $RUN_ID attempt $RUN_ATTEMPT failed after a runner picked up its job; not retrying. See $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
               exit 0
             fi
 
             now=$(date +%s)
             if (( now >= deadline )); then
-              echo "::error title=Livecheck::No hosted macOS runner was assigned after 2 hours of retries; see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+              echo "::error title=$WORKFLOW_NAME::No hosted macOS runner was assigned after 2 hours of retries; see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
               exit 1
             fi
 
@@ -80,12 +91,12 @@ jobs:
 
             # A workflow's GITHUB_TOKEN cannot call the rerun API, so start a new run.
             # Pass --repo explicitly: this job has no checkout, so gh cannot infer the repository.
-            gh workflow run "$WORKFLOW_ID" --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME" -f "retry_of=$RUN_ID"
+            gh workflow run "$WORKFLOW_ID" --repo "$GITHUB_REPOSITORY" --ref "$RUN_BRANCH" -f "retry_of=$RUN_ID"
             attempt=$(( attempt + 1 ))
             sleep 20
 
             if ! new_run=$(find_dispatched_run); then
-              echo "::error title=Livecheck::Could not find the dispatched retry of run $RUN_ID"
+              echo "::error title=$WORKFLOW_NAME::Could not find the dispatched retry of run $RUN_ID"
               exit 1
             fi
             echo "Started retry run $new_run."
@@ -96,7 +107,7 @@ jobs:
                 break
               fi
               if (( $(date +%s) >= deadline )); then
-                echo "::error title=Livecheck::Retry run $new_run still not completed after 2 hours; see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$new_run"
+                echo "::error title=$WORKFLOW_NAME::Retry run $new_run still not completed after 2 hours; see $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$new_run"
                 exit 1
               fi
               sleep 20
@@ -108,4 +119,6 @@ jobs:
               exit 0
             fi
             RUN_ID=$new_run
+            RUN_TITLE="$WORKFLOW_NAME (retry of $RUN_ID)"
+            export RUN_TITLE
           done

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       retry_of:
-        description: "Run ID that could not get a runner (set by retry-livecheck.yml)"
+        description: "Run ID that could not get a runner (set by retry-cancelled.yml)"
         required: false
         type: string
 
